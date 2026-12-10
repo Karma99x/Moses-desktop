@@ -1,20 +1,40 @@
-// Moses — shell desktop per l'app web di Muse (https://muse.ai).
+// Moses 1.1.0 — shell desktop per l'app web di Muse (https://muse.ai).
 // La chat resta quella web: l'utente fa login con il suo account Muse
 // dentro la finestra. La shell non salva credenziali e non inietta
-// nulla nella pagina web: personalizza solo la cornice (zoom, scala HUD,
-// tema e accento della barra superiore e delle impostazioni).
+// nulla nella pagina web: personalizza solo la cornice (finestra
+// frameless, HUD in vetro, pannello laterale, avatar animato, zoom,
+// tema e accento) e gestisce gli aggiornamenti automatici via GitHub.
 
 const { app, BrowserWindow, WebContentsView, Menu, ipcMain, dialog, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
 const MUSE_URL = 'https://muse.ai';
+const REPO_URL = 'https://github.com/Karma99x/Moses-desktop';
+const PANEL_WIDTH = 360;
+const SMOKE_TEST = process.argv.includes('--smoke-test');
+
+let autoUpdater = null;
+if (app.isPackaged) {
+  try {
+    autoUpdater = require('electron-updater').autoUpdater;
+    autoUpdater.autoDownload = true;
+    autoUpdater.autoInstallOnAppQuit = true;
+  } catch (e) {
+    console.error('[Moses] electron-updater non disponibile:', e.message);
+  }
+}
 
 const DEFAULT_SETTINGS = {
   zoom: 1.0,        // 0.8 - 2.0  (80% - 200%)
   hudScale: 1.0,    // 0.8 - 1.5  (scala della barra/HUD della shell)
   theme: 'dark',    // 'dark' | 'light'
   accent: 'purple', // purple | pink | cyan | green | orange
+  avatarSize: 56,   // 40 - 120 px (dimensione dell'avatar animato nella HUD)
+  showAvatar: true, // mostra l'avatar animato di Moses nella HUD
+  randomPhrases: true, // l'avatar mostra frasi casuali
+  autoUpdate: true, // aggiorna automaticamente all'avvio (se disponibile)
+  checkUpdatesOnStartup: true,
   window: null
 };
 
@@ -22,7 +42,13 @@ let settings = { ...DEFAULT_SETTINGS };
 let mainWin = null;
 let toolbarView = null;
 let contentView = null;
-let settingsWin = null;
+let panelView = null;
+let panelOpen = false;
+let panelAnimating = false;
+let updateState = { status: 'idle', progress: 0, version: null, error: null };
+
+function log(...args) { console.log('[Moses]', ...args); }
+function slog(...args) { if (SMOKE_TEST) console.log('[smoke]', ...args); }
 
 function settingsPath() {
   return path.join(app.getPath('userData'), 'settings.json');
@@ -43,7 +69,12 @@ function loadSettings() {
   }
   settings.zoom = clamp(settings.zoom, 0.8, 2.0);
   settings.hudScale = clamp(settings.hudScale, 0.8, 1.5);
+  settings.avatarSize = clamp(settings.avatarSize, 40, 120);
   if (settings.theme !== 'light' && settings.theme !== 'dark') settings.theme = 'dark';
+  settings.showAvatar = settings.showAvatar !== false;
+  settings.randomPhrases = settings.randomPhrases !== false;
+  settings.autoUpdate = settings.autoUpdate !== false;
+  settings.checkUpdatesOnStartup = settings.checkUpdatesOnStartup !== false;
 }
 
 function saveSettings() {
@@ -65,15 +96,76 @@ function layoutViews() {
   const th = toolbarHeight();
   toolbarView.setBounds({ x: 0, y: 0, width: w, height: th });
   contentView.setBounds({ x: 0, y: th, width: w, height: Math.max(0, h - th) });
+  if (panelView) {
+    const pw = panelOpen ? PANEL_WIDTH : 0;
+    panelView.setBounds({ x: 0, y: th, width: pw, height: Math.max(0, h - th) });
+  }
+}
+
+// --- Pannello laterale (slide-in) ---
+function setPanelBounds(width) {
+  if (!mainWin || !panelView) return;
+  const [, h] = mainWin.getContentSize();
+  panelView.setBounds({ x: 0, y: toolbarHeight(), width: Math.round(width), height: Math.max(0, h - toolbarHeight()) });
+}
+
+function animatePanel(toOpen, done) {
+  if (!panelView || panelAnimating) { if (done) done(); return; }
+  panelAnimating = true;
+  const start = panelOpen ? PANEL_WIDTH : 0;
+  const end = toOpen ? PANEL_WIDTH : 0;
+  const t0 = Date.now();
+  const dur = 200;
+  if (toOpen) {
+    panelView.setBounds({ x: 0, y: toolbarHeight(), width: 1, height: Math.max(0, mainWin.getContentSize()[1] - toolbarHeight()) });
+  }
+  const step = () => {
+    const p = Math.min(1, (Date.now() - t0) / dur);
+    const eased = 1 - Math.pow(1 - p, 3);
+    setPanelBounds(start + (end - start) * eased);
+    if (p < 1) {
+      setTimeout(step, 16);
+    } else {
+      panelOpen = toOpen;
+      panelAnimating = false;
+      if (!toOpen) setPanelBounds(0);
+      layoutViews();
+      if (done) done();
+    }
+  };
+  step();
+}
+
+function openPanel(section) {
+  if (!panelView) return;
+  if (section) panelView.webContents.send('panel:show-section', section);
+  if (!panelOpen) animatePanel(true);
+}
+
+function closePanel() {
+  if (panelOpen) animatePanel(false);
+}
+
+function togglePanel() {
+  if (panelOpen) closePanel();
+  else openPanel();
+}
+
+// --- Stato finestra (per i pulsanti custom e la HUD) ---
+function sendWindowState() {
+  if (!mainWin || !toolbarView || toolbarView.webContents.isDestroyed()) return;
+  toolbarView.webContents.send('window:state-changed', {
+    maximized: mainWin.isMaximized(),
+    fullscreen: mainWin.isFullScreen()
+  });
 }
 
 function broadcastSettings() {
   const payload = { ...settings };
-  if (toolbarView && !toolbarView.webContents.isDestroyed()) {
-    toolbarView.webContents.send('settings-changed', payload);
-  }
-  if (settingsWin && !settingsWin.isDestroyed()) {
-    settingsWin.webContents.send('settings-changed', payload);
+  for (const view of [toolbarView, panelView]) {
+    if (view && !view.webContents.isDestroyed()) {
+      view.webContents.send('settings-changed', payload);
+    }
   }
 }
 
@@ -94,31 +186,58 @@ function changeZoom(delta) {
   setZoom(settings.zoom + delta);
 }
 
-function openSettingsWindow() {
-  if (settingsWin && !settingsWin.isDestroyed()) {
-    settingsWin.focus();
+// --- Aggiornamenti automatici (solo nell'app installata) ---
+function sendUpdateState() {
+  const payload = { ...updateState, version: app.getVersion(), autoUpdate: settings.autoUpdate };
+  if (panelView && !panelView.webContents.isDestroyed()) {
+    panelView.webContents.send('update-status', payload);
+  }
+  if (toolbarView && !toolbarView.webContents.isDestroyed()) {
+    toolbarView.webContents.send('update-status', payload);
+  }
+}
+
+function setupAutoUpdater() {
+  if (!autoUpdater) return;
+  autoUpdater.on('checking-for-update', () => {
+    updateState = { status: 'checking', progress: 0, version: null, error: null };
+    sendUpdateState();
+  });
+  autoUpdater.on('update-available', (info) => {
+    updateState = { status: 'available', progress: 0, version: info.version, error: null };
+    sendUpdateState();
+  });
+  autoUpdater.on('update-not-available', () => {
+    updateState = { status: 'up-to-date', progress: 0, version: null, error: null };
+    sendUpdateState();
+  });
+  autoUpdater.on('download-progress', (p) => {
+    updateState = { status: 'downloading', progress: Math.round(p.percent || 0), version: updateState.version, error: null };
+    sendUpdateState();
+  });
+  autoUpdater.on('update-downloaded', (info) => {
+    updateState = { status: 'downloaded', progress: 100, version: info.version, error: null };
+    sendUpdateState();
+  });
+  autoUpdater.on('error', (err) => {
+    updateState = { status: 'error', progress: 0, version: null, error: String(err && err.message || err) };
+    sendUpdateState();
+  });
+}
+
+function checkForUpdates(userInitiated) {
+  if (!autoUpdater) {
+    updateState = { status: 'unavailable', progress: 0, version: null, error: 'Aggiornamenti attivi solo nella versione installata.' };
+    sendUpdateState();
     return;
   }
-  settingsWin = new BrowserWindow({
-    width: 460,
-    height: 640,
-    minWidth: 400,
-    minHeight: 560,
-    title: 'Impostazioni — Moses',
-    parent: mainWin,
-    icon: path.join(__dirname, 'assets', 'icon.png'),
-    show: false,
-    backgroundColor: settings.theme === 'light' ? '#ffffff' : '#111827',
-    webPreferences: {
-      preload: path.join(__dirname, 'preload-settings.js'),
-      contextIsolation: true,
-      nodeIntegration: false
-    }
-  });
-  settingsWin.setMenu(null);
-  settingsWin.loadFile(path.join(__dirname, 'settings.html'));
-  settingsWin.once('ready-to-show', () => settingsWin.show());
-  settingsWin.on('closed', () => { settingsWin = null; });
+  try {
+    autoUpdater.checkForUpdates();
+  } catch (e) {
+    updateState = { status: 'error', progress: 0, version: null, error: String(e && e.message || e) };
+    sendUpdateState();
+  }
+  if (userInitiated) log('Controllo aggiornamenti richiesto dall\u2019utente');
 }
 
 function buildMenu() {
@@ -127,7 +246,7 @@ function buildMenu() {
       label: 'File',
       submenu: [
         { label: 'Ricarica', accelerator: 'CommandOrControl+R', click: () => { if (contentView) contentView.webContents.reload(); } },
-        { label: 'Impostazioni…', accelerator: 'CommandOrControl+,', click: () => openSettingsWindow() },
+        { label: 'Impostazioni…', accelerator: 'CommandOrControl+,', click: () => openPanel('impostazioni') },
         { type: 'separator' },
         { label: 'Esci', role: 'quit' }
       ]
@@ -140,19 +259,20 @@ function buildMenu() {
         { label: 'Riduci', accelerator: 'CommandOrControl+-', click: () => changeZoom(-0.1) },
         { label: 'Reimposta zoom (100%)', accelerator: 'CommandOrControl+0', click: () => setZoom(1.0) },
         { type: 'separator' },
-        { label: 'Schermo intero', accelerator: 'F11', click: () => { if (mainWin) mainWin.setFullScreen(!mainWin.isFullScreen()); } }
+        { label: 'Schermo intero', accelerator: 'F11', click: () => { if (mainWin) { mainWin.setFullScreen(!mainWin.isFullScreen()); sendWindowState(); } } }
       ]
     },
     {
       label: 'Aiuto',
       submenu: [
+        { label: 'Controlla aggiornamenti', click: () => { openPanel('aggiornamenti'); checkForUpdates(true); } },
         {
           label: 'Informazioni su Moses',
           click: () => {
             dialog.showMessageBox(mainWin, {
               type: 'info',
               title: 'Moses',
-              message: 'Moses — shell desktop per Muse',
+              message: 'Moses ' + app.getVersion() + ' — shell desktop per Muse',
               detail: 'Questa app carica l\u2019app web di Muse (muse.ai) in una finestra personalizzabile. Accedi con il tuo account Muse: la shell non salva credenziali e non modifica la chat web.'
             });
           }
@@ -174,6 +294,7 @@ function createMainWindow() {
     minHeight: 600,
     title: 'Moses',
     icon: path.join(__dirname, 'assets', 'icon.png'),
+    frame: false,
     show: true,
     backgroundColor: settings.theme === 'light' ? '#ffffff' : '#111827',
     webPreferences: { contextIsolation: true, nodeIntegration: false }
@@ -189,6 +310,8 @@ function createMainWindow() {
   });
   mainWin.contentView.addChildView(toolbarView);
   toolbarView.webContents.loadFile(path.join(__dirname, 'toolbar.html'));
+  toolbarView.webContents.on('did-finish-load', () => { log('HUD caricata'); slog('toolbar loaded'); sendWindowState(); });
+  toolbarView.webContents.on('did-fail-load', (_e, code, desc) => { console.error('[Moses] HUD non caricata:', code, desc); });
 
   contentView = new WebContentsView({
     webPreferences: { contextIsolation: true, nodeIntegration: false }
@@ -196,6 +319,23 @@ function createMainWindow() {
   mainWin.contentView.addChildView(contentView);
   contentView.webContents.loadURL(MUSE_URL);
   contentView.webContents.setZoomFactor(settings.zoom);
+  contentView.webContents.on('did-finish-load', () => { log('muse.ai caricata'); slog('content loaded'); });
+  contentView.webContents.on('did-fail-load', (_e, code, desc, url, isMain) => {
+    if (isMain) console.warn('[Moses] muse.ai non raggiungibile in questo ambiente:', code, desc);
+  });
+
+  // Pannello laterale (nascosto, larghezza 0 finché non si apre).
+  panelView = new WebContentsView({
+    webPreferences: {
+      preload: path.join(__dirname, 'preload-panel.js'),
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  });
+  mainWin.contentView.addChildView(panelView);
+  panelView.webContents.loadFile(path.join(__dirname, 'panel.html'));
+  panelView.webContents.on('did-finish-load', () => { log('Pannello caricato'); slog('panel loaded'); sendUpdateState(); });
+  panelView.webContents.on('did-fail-load', (_e, code, desc) => { console.error('[Moses] Pannello non caricato:', code, desc); });
 
   // I link esterni si aprono nel browser di sistema; i link di muse.ai
   // restano dentro la shell.
@@ -211,8 +351,10 @@ function createMainWindow() {
   });
 
   mainWin.on('resize', layoutViews);
-  mainWin.on('maximize', layoutViews);
-  mainWin.on('unmaximize', layoutViews);
+  mainWin.on('maximize', () => { layoutViews(); sendWindowState(); });
+  mainWin.on('unmaximize', () => { layoutViews(); sendWindowState(); });
+  mainWin.on('enter-full-screen', () => { layoutViews(); sendWindowState(); });
+  mainWin.on('leave-full-screen', () => { layoutViews(); sendWindowState(); });
   mainWin.on('close', () => {
     const bounds = mainWin.getBounds();
     settings.window = { ...bounds, maximized: mainWin.isMaximized() };
@@ -223,6 +365,8 @@ function createMainWindow() {
   // scattare mai: la mostriamo subito e ricalcoliamo il layout.
   mainWin.show();
   layoutViews();
+  log('Finestra principale pronta');
+  slog('main window visible');
   // Timer di sicurezza: se la finestra risultasse ancora nascosta,
   // forziamo la visualizzazione dopo 3 secondi.
   setTimeout(() => {
@@ -230,25 +374,80 @@ function createMainWindow() {
       mainWin.show();
     }
   }, 3000);
+
+  // Controllo aggiornamenti all'avvio (solo versione installata).
+  if (autoUpdater && settings.autoUpdate && settings.checkUpdatesOnStartup) {
+    setTimeout(() => checkForUpdates(false), 8000);
+  }
+
+  if (SMOKE_TEST) runSmokeTest();
 }
 
-// --- IPC (barra superiore e finestra impostazioni) ---
+function runSmokeTest() {
+  slog('smoke test avviato');
+  setTimeout(() => {
+    slog('toolbar destroyed=' + toolbarView.webContents.isDestroyed());
+    slog('panel destroyed=' + panelView.webContents.isDestroyed());
+    openPanel('personalizzazione');
+    slog('panel opened');
+  }, 2500);
+  setTimeout(() => {
+    slog('panel open=' + panelOpen);
+    closePanel();
+    slog('panel closed');
+  }, 5000);
+  setTimeout(() => {
+    slog('fine smoke test, uscita');
+    app.quit();
+    setTimeout(() => process.exit(0), 500);
+  }, 7500);
+}
+
+// --- IPC ---
 ipcMain.handle('settings:get', () => ({ ...settings }));
 ipcMain.handle('settings:update', (_event, patch) => {
   settings = { ...settings, ...(patch || {}) };
   settings.zoom = clamp(settings.zoom, 0.8, 2.0);
   settings.hudScale = clamp(settings.hudScale, 0.8, 1.5);
+  settings.avatarSize = clamp(settings.avatarSize, 40, 120);
   if (settings.theme !== 'light' && settings.theme !== 'dark') settings.theme = 'dark';
   saveSettings();
   applyZoom();
   layoutViews();
   return { ...settings };
 });
+ipcMain.handle('app:get-version', () => app.getVersion());
+ipcMain.handle('app:get-update-state', () => ({ ...updateState, version: app.getVersion(), autoUpdate: settings.autoUpdate }));
+ipcMain.handle('window:is-maximized', () => (mainWin ? mainWin.isMaximized() : false));
+ipcMain.handle('window:is-fullscreen', () => (mainWin ? mainWin.isFullScreen() : false));
+
 ipcMain.on('zoom-in', () => changeZoom(0.1));
 ipcMain.on('zoom-out', () => changeZoom(-0.1));
 ipcMain.on('zoom-reset', () => setZoom(1.0));
-ipcMain.on('open-settings', () => openSettingsWindow());
 ipcMain.on('reload-content', () => { if (contentView) contentView.webContents.reload(); });
+ipcMain.on('panel:toggle', () => togglePanel());
+ipcMain.on('panel:open', (_e, section) => openPanel(section || 'impostazioni'));
+ipcMain.on('panel:close', () => closePanel());
+ipcMain.on('open-external', (_e, url) => { if (typeof url === 'string' && /^https:\/\//.test(url)) shell.openExternal(url); });
+ipcMain.on('updates:check', () => checkForUpdates(true));
+ipcMain.on('updates:install', () => {
+  if (autoUpdater) {
+    try { autoUpdater.quitAndInstall(); } catch (e) { console.error('[Moses] installazione aggiornamento fallita:', e); }
+  }
+});
+ipcMain.on('window:minimize', () => { if (mainWin) mainWin.minimize(); });
+ipcMain.on('window:toggle-maximize', () => {
+  if (!mainWin) return;
+  if (mainWin.isMaximized()) mainWin.unmaximize();
+  else mainWin.maximize();
+  sendWindowState();
+});
+ipcMain.on('window:close', () => { if (mainWin) mainWin.close(); });
+ipcMain.on('window:toggle-fullscreen', () => {
+  if (!mainWin) return;
+  mainWin.setFullScreen(!mainWin.isFullScreen());
+  sendWindowState();
+});
 
 // --- Avvio ---
 const gotLock = app.requestSingleInstanceLock();
@@ -265,6 +464,7 @@ if (!gotLock) {
 
   app.whenReady().then(() => {
     loadSettings();
+    setupAutoUpdater();
     buildMenu();
     createMainWindow();
     app.on('activate', () => {

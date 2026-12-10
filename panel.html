@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<title>Moses — Pannello</title>
+<style>
+  :root { --accent: #a855f7; --bg: #111827; --surface: #1f2937; --surface2: #273244; --text: #f3f4f6; --muted: #9ca3af; --border: #374151; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); display: flex; flex-direction: column; overflow: hidden; user-select: none; }
+  header { display: flex; align-items: center; gap: 10px; padding: 14px 14px 10px; border-bottom: 1px solid var(--border); }
+  header img { width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--accent); }
+  header .h-title { font-weight: 800; font-size: 16px; flex: 1; }
+  header .h-sub { font-size: 11px; color: var(--muted); font-weight: 400; display: block; }
+  .icon-btn { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 999px; width: 30px; height: 30px; font-size: 14px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+  .icon-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+  .layout { display: flex; flex: 1; min-height: 0; }
+  nav { width: 118px; flex-shrink: 0; padding: 10px 8px; display: flex; flex-direction: column; gap: 4px; border-right: 1px solid var(--border); }
+  nav button { background: transparent; color: var(--muted); border: 1px solid transparent; border-radius: 10px; padding: 9px 10px; font-size: 13px; font-weight: 600; text-align: left; cursor: pointer; font-family: inherit; }
+  nav button:hover { color: var(--text); background: var(--surface); }
+  nav button.active { color: var(--text); background: var(--surface); border-color: var(--accent); }
+  main { flex: 1; padding: 16px 14px; overflow-y: auto; min-width: 0; }
+  section { display: none; }
+  section.active { display: block; }
+  h2 { font-size: 17px; margin-bottom: 4px; }
+  .sec-sub { color: var(--muted); font-size: 12.5px; margin-bottom: 18px; line-height: 1.5; }
+  .row { margin-bottom: 18px; }
+  .row label { display: flex; justify-content: space-between; font-size: 13.5px; font-weight: 600; margin-bottom: 6px; }
+  .row label span { color: var(--accent); }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 4px; line-height: 1.45; }
+  input[type="range"] { width: 100%; accent-color: var(--accent); }
+  select { width: 100%; padding: 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 14px; }
+  .swatches { display: flex; gap: 10px; flex-wrap: wrap; }
+  .swatch { width: 32px; height: 32px; border-radius: 50%; border: 3px solid transparent; cursor: pointer; padding: 0; }
+  .swatch.selected { border-color: var(--text); }
+  .toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .toggle-row .t-label { font-size: 13.5px; font-weight: 600; }
+  .toggle-row .t-hint { font-size: 12px; color: var(--muted); margin-top: 2px; line-height: 1.4; }
+  .switch { position: relative; width: 42px; height: 24px; flex-shrink: 0; cursor: pointer; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .switch .track { position: absolute; inset: 0; background: var(--surface2); border: 1px solid var(--border); border-radius: 999px; transition: background .15s; }
+  .switch .track::after { content: ''; position: absolute; left: 3px; top: 2px; width: 18px; height: 18px; border-radius: 50%; background: var(--muted); transition: transform .15s, background .15s; }
+  .switch input:checked + .track { background: var(--accent); border-color: var(--accent); }
+  .switch input:checked + .track::after { transform: translateX(17px); background: #fff; }
+  button.action { width: 100%; padding: 11px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 14px; font-weight: 600; cursor: pointer; font-family: inherit; }
+  button.action.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.action:hover { opacity: .92; }
+  button.action:disabled { opacity: .5; cursor: default; }
+  .progress { height: 8px; border-radius: 999px; background: var(--surface2); overflow: hidden; margin-top: 10px; display: none; }
+  .progress.show { display: block; }
+  .progress > div { height: 100%; background: var(--accent); width: 0%; transition: width .3s; }
+  .status-box { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px; font-size: 13px; line-height: 1.55; margin-bottom: 14px; }
+  .status-box b { color: var(--accent); }
+  .kv { display: flex; justify-content: space-between; font-size: 13px; padding: 7px 0; border-bottom: 1px solid var(--border); }
+  .kv span:last-child { color: var(--muted); }
+  .link { color: var(--accent); cursor: pointer; text-decoration: underline; }
+  .shortcut-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .shortcut-table td { padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .shortcut-table td:last-child { text-align: right; }
+  kbd { background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; padding: 2px 7px; font-size: 12px; font-family: inherit; }
+  footer { padding: 10px 14px; border-top: 1px solid var(--border); font-size: 11.5px; color: var(--muted); text-align: center; }
+</style>
+</head>
+<body>
+  <header>
+    <img src="assets/icon.png" alt="Moses">
+    <div class="h-title">Moses<span class="h-sub">shell desktop per Muse</span></div>
+    <button class="icon-btn" id="close" title="Chiudi pannello">✕</button>
+  </header>
+
+  <div class="layout">
+    <nav id="nav">
+      <button data-section="impostazioni" class="active">Impostazioni</button>
+      <button data-section="personalizzazione">Personalizzazione</button>
+      <button data-section="aggiornamenti">Aggiornamenti</button>
+      <button data-section="scorciatoie">Scorciatoie</button>
+      <button data-section="info">Info</button>
+    </nav>
+
+    <main>
+      <!-- Impostazioni -->
+      <section id="sec-impostazioni" class="active">
+        <h2>Impostazioni</h2>
+        <p class="sec-sub">Comportamento generale dell'app. Le impostazioni sono salvate solo su questo computer.</p>
+        <div class="toggle-row">
+          <div><div class="t-label">Mostra avatar animato</div><div class="t-hint">Moses in alto a destra nella barra, con animazioni e frasi.</div></div>
+          <label class="switch"><input type="checkbox" id="show-avatar"><span class="track"></span></label>
+        </div>
+        <div class="toggle-row">
+          <div><div class="t-label">Frasi casuali di Moses</div><div class="t-hint">Ogni tanto l'avatar mostra una nuvoletta con una frase.</div></div>
+          <label class="switch"><input type="checkbox" id="random-phrases"><span class="track"></span></label>
+        </div>
+        <div class="toggle-row">
+          <div><div class="t-label">Aggiornamenti automatici</div><div class="t-hint">Scarica gli aggiornamenti quando disponibili e installali alla chiusura.</div></div>
+          <label class="switch"><input type="checkbox" id="auto-update"><span class="track"></span></label>
+        </div>
+        <div class="toggle-row">
+          <div><div class="t-label">Controlla aggiornamenti all'avvio</div><div class="t-hint">Verifica se c'è una nuova versione quando apri l'app.</div></div>
+          <label class="switch"><input type="checkbox" id="check-startup"><span class="track"></span></label>
+        </div>
+        <div class="row" style="margin-top:18px">
+          <button class="action" id="reset-all">Reimposta tutto</button>
+        </div>
+      </section>
+
+      <!-- Personalizzazione -->
+      <section id="sec-personalizzazione">
+        <h2>Personalizzazione</h2>
+        <p class="sec-sub">Aspetto della shell. Il tema della chat web resta quello scelto su Muse.</p>
+        <div class="row">
+          <label>Dimensione caratteri / zoom <span id="zoom-value">100%</span></label>
+          <input type="range" id="zoom" min="80" max="200" step="5">
+          <p class="hint">Ingrandisce tutta l'interfaccia web di Muse (80% – 200%).</p>
+        </div>
+        <div class="row">
+          <label>Scala HUD (barra superiore) <span id="hud-value">100%</span></label>
+          <input type="range" id="hud" min="80" max="150" step="5">
+          <p class="hint">Ingrandisce la barra degli strumenti di Moses in alto.</p>
+        </div>
+        <div class="row">
+          <label>Dimensione avatar animato <span id="avatar-value">56 px</span></label>
+          <input type="range" id="avatar-size" min="40" max="120" step="2">
+          <p class="hint">Quanto è grande Moses in alto a destra nella barra (40 – 120 px).</p>
+        </div>
+        <div class="row">
+          <label>Tema della shell</label>
+          <select id="theme">
+            <option value="dark">Scuro</option>
+            <option value="light">Chiaro</option>
+          </select>
+        </div>
+        <div class="row">
+          <label>Colore accento</label>
+          <div class="swatches" id="swatches"></div>
+        </div>
+      </section>
+
+      <!-- Aggiornamenti -->
+      <section id="sec-aggiornamenti">
+        <h2>Aggiornamenti</h2>
+        <p class="sec-sub">L'app controlla le nuove versioni su GitHub e le installa al riavvio.</p>
+        <div class="status-box" id="update-status">Versione installata: <b id="cur-version">…</b><br><span id="update-message">Pronto.</span></div>
+        <div class="progress" id="update-progress"><div id="update-bar"></div></div>
+        <div class="row">
+          <button class="action primary" id="check-updates">Controlla aggiornamenti</button>
+        </div>
+        <div class="row">
+          <button class="action" id="install-update" disabled>Riavvia e installa l'aggiornamento</button>
+        </div>
+        <p class="hint">Gli aggiornamenti arrivano dalle Release di GitHub (Karma99x/Moses-desktop). Nella versione di sviluppo il controllo non è attivo.</p>
+      </section>
+
+      <!-- Scorciatoie -->
+      <section id="sec-scorciatoie">
+        <h2>Scorciatoie</h2>
+        <p class="sec-sub">Tutto quello che puoi fare da tastiera.</p>
+        <table class="shortcut-table">
+          <tr><td>Ingrandisci</td><td><kbd>Ctrl</kbd> + <kbd>+</kbd></td></tr>
+          <tr><td>Riduci</td><td><kbd>Ctrl</kbd> + <kbd>-</kbd></td></tr>
+          <tr><td>Reimposta zoom (100%)</td><td><kbd>Ctrl</kbd> + <kbd>0</kbd></td></tr>
+          <tr><td>Impostazioni</td><td><kbd>Ctrl</kbd> + <kbd>,</kbd></td></tr>
+          <tr><td>Schermo intero</td><td><kbd>F11</kbd></td></tr>
+          <tr><td>Ricarica</td><td><kbd>Ctrl</kbd> + <kbd>R</kbd></td></tr>
+        </table>
+        <p class="hint" style="margin-top:14px">Doppio clic sulla barra superiore: ingrandisci / ripristina la finestra. Trascina la barra per spostarla.</p>
+      </section>
+
+      <!-- Info -->
+      <section id="sec-info">
+        <h2>Info</h2>
+        <p class="sec-sub">Moses — shell desktop per l'app web di Muse.</p>
+        <div class="kv"><span>Versione</span><span id="info-version">…</span></div>
+        <div class="kv"><span>Repository</span><span class="link" id="repo-link">Karma99x/Moses-desktop</span></div>
+        <div class="kv"><span>Motore</span><span>Electron</span></div>
+        <div class="kv"><span>Privacy</span><span>Solo settings.json locale</span></div>
+        <p class="hint" style="margin-top:14px">Questa app carica l'app web di Muse (muse.ai) in una finestra personalizzabile. Accedi con il tuo account Muse: la shell non salva credenziali, non legge file del PC e non modifica la chat web. I link esterni si aprono nel browser di sistema.</p>
+      </section>
+    </main>
+  </div>
+
+  <footer id="footer-version">Moses</footer>
+
+  <script>
+    const ACCENTS = { purple: '#a855f7', pink: '#ff2d95', cyan: '#22d3ee', green: '#22c55e', orange: '#f97316' };
+    const THEMES = {
+      dark: { bg: '#111827', surface: '#1f2937', surface2: '#273244', text: '#f3f4f6', muted: '#9ca3af', border: '#374151' },
+      light: { bg: '#ffffff', surface: '#f3f4f6', surface2: '#e5e7eb', text: '#111827', muted: '#6b7280', border: '#d1d5db' }
+    };
+    const REPO_URL = 'https://github.com/Karma99x/Moses-desktop';
+    let current = null;
+
+    function applyTheme(s) {
+      const t = THEMES[s.theme] || THEMES.dark;
+      const r = document.documentElement.style;
+      r.setProperty('--accent', ACCENTS[s.accent] || ACCENTS.purple);
+      r.setProperty('--bg', t.bg);
+      r.setProperty('--surface', t.surface);
+      r.setProperty('--surface2', t.surface2);
+      r.setProperty('--text', t.text);
+      r.setProperty('--muted', t.muted);
+      r.setProperty('--border', t.border);
+    }
+
+    function render(s) {
+      current = s;
+      applyTheme(s);
+      document.getElementById('zoom').value = Math.round(s.zoom * 100);
+      document.getElementById('zoom-value').textContent = Math.round(s.zoom * 100) + '%';
+      document.getElementById('hud').value = Math.round(s.hudScale * 100);
+      document.getElementById('hud-value').textContent = Math.round(s.hudScale * 100) + '%';
+      document.getElementById('avatar-size').value = Math.round(s.avatarSize || 56);
+      document.getElementById('avatar-value').textContent = Math.round(s.avatarSize || 56) + ' px';
+      document.getElementById('theme').value = s.theme;
+      document.getElementById('show-avatar').checked = s.showAvatar !== false;
+      document.getElementById('random-phrases').checked = s.randomPhrases !== false;
+      document.getElementById('auto-update').checked = s.autoUpdate !== false;
+      document.getElementById('check-startup').checked = s.checkUpdatesOnStartup !== false;
+      document.querySelectorAll('.swatch').forEach(b => {
+        b.classList.toggle('selected', b.dataset.accent === s.accent);
+      });
+    }
+
+    function showSection(name) {
+      document.querySelectorAll('nav button').forEach(b => {
+        b.classList.toggle('active', b.dataset.section === name);
+      });
+      document.querySelectorAll('main section').forEach(sec => {
+        sec.classList.toggle('active', sec.id === 'sec-' + name);
+      });
+    }
+
+    function update(patch) {
+      window.moses.updateSettings(patch).then(render);
+    }
+
+    function renderUpdateState(st) {
+      const msg = document.getElementById('update-message');
+      const bar = document.getElementById('update-bar');
+      const prog = document.getElementById('update-progress');
+      const installBtn = document.getElementById('install-update');
+      const checkBtn = document.getElementById('check-updates');
+      const map = {
+        idle: 'Pronto.',
+        checking: 'Controllo aggiornamenti in corso…',
+        available: 'Nuova versione disponibile: ' + (st.version || '') + '. Download in corso…',
+        downloading: 'Download aggiornamento: ' + (st.progress || 0) + '%',
+        downloaded: 'Aggiornamento ' + (st.version || '') + ' scaricato. Riavvia per installarlo.',
+        'up-to-date': 'Sei aggiornato: hai già l\u2019ultima versione.',
+        error: 'Errore: ' + (st.error || 'controllo non riuscito.'),
+        unavailable: st.error || 'Aggiornamenti attivi solo nella versione installata.'
+      };
+      msg.textContent = map[st.status] || 'Pronto.';
+      prog.classList.toggle('show', st.status === 'downloading' || st.status === 'available');
+      bar.style.width = (st.progress || 0) + '%';
+      installBtn.disabled = st.status !== 'downloaded';
+      checkBtn.disabled = st.status === 'checking' || st.status === 'downloading';
+    }
+
+    const sw = document.getElementById('swatches');
+    Object.entries(ACCENTS).forEach(([name, color]) => {
+      const b = document.createElement('button');
+      b.className = 'swatch';
+      b.dataset.accent = name;
+      b.style.background = color;
+      b.title = name;
+      b.addEventListener('click', () => update({ accent: name }));
+      sw.appendChild(b);
+    });
+
+    document.querySelectorAll('nav button').forEach(b => {
+      b.addEventListener('click', () => showSection(b.dataset.section));
+    });
+    document.getElementById('close').addEventListener('click', () => window.moses.closePanel());
+    document.getElementById('zoom').addEventListener('input', (e) => {
+      const v = Number(e.target.value);
+      document.getElementById('zoom-value').textContent = v + '%';
+      update({ zoom: v / 100 });
+    });
+    document.getElementById('hud').addEventListener('input', (e) => {
+      const v = Number(e.target.value);
+      document.getElementById('hud-value').textContent = v + '%';
+      update({ hudScale: v / 100 });
+    });
+    document.getElementById('avatar-size').addEventListener('input', (e) => {
+      const v = Number(e.target.value);
+      document.getElementById('avatar-value').textContent = v + ' px';
+      update({ avatarSize: v });
+    });
+    document.getElementById('theme').addEventListener('change', (e) => update({ theme: e.target.value }));
+    document.getElementById('show-avatar').addEventListener('change', (e) => update({ showAvatar: e.target.checked }));
+    document.getElementById('random-phrases').addEventListener('change', (e) => update({ randomPhrases: e.target.checked }));
+    document.getElementById('auto-update').addEventListener('change', (e) => update({ autoUpdate: e.target.checked }));
+    document.getElementById('check-startup').addEventListener('change', (e) => update({ checkUpdatesOnStartup: e.target.checked }));
+    document.getElementById('reset-all').addEventListener('click', () => update({ zoom: 1.0, hudScale: 1.0, theme: 'dark', accent: 'purple', avatarSize: 56, showAvatar: true, randomPhrases: true, autoUpdate: true, checkUpdatesOnStartup: true }));
+    document.getElementById('check-updates').addEventListener('click', () => window.moses.checkUpdates());
+    document.getElementById('install-update').addEventListener('click', () => window.moses.installUpdate());
+    document.getElementById('repo-link').addEventListener('click', () => window.moses.openExternal(REPO_URL));
+
+    window.moses.getSettings().then(render);
+    window.moses.onSettingsChanged(render);
+    window.moses.onShowSection(showSection);
+    window.moses.getVersion().then(v => {
+      document.getElementById('cur-version').textContent = v;
+      document.getElementById('info-version').textContent = v;
+      document.getElementById('footer-version').textContent = 'Moses ' + v + ' — shell desktop per Muse';
+    });
+    window.moses.getUpdateState().then(renderUpdateState);
+    window.moses.onUpdateStatus(renderUpdateState);
+  </script>
+</body>
+</html>
