@@ -1,0 +1,41 @@
+# Release Moses (Windows)
+# Quando viene creato un tag v* (es. v1.1.0), compila l'installer
+# Windows e lo pubblica come GitHub Release. L'app installata lo
+# rileva da sola con electron-updater (publish: github in package.json).
+
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Installa dipendenze
+        run: npm ci
+
+      - name: Compila installer Windows
+        run: npm run dist
+
+      - name: Pubblica Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/Moses-*-x64-setup.exe
+            dist/latest.yml
+          generate_release_notes: true
