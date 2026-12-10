@@ -38,11 +38,11 @@
   .moses { display: flex; align-items: center; gap: 8px; margin-left: 4px; }
   .moses.hidden { display: none; }
   .moses-avatar { border-radius: 50%; object-fit: cover; border: 2px solid var(--accent); background: var(--surface); animation: bob 3.2s ease-in-out infinite; flex-shrink: 0; }
-  @keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+  @keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
   .moses-avatar.jump { animation: jump .55s ease; }
   .moses-avatar.tilt { animation: tilt .6s ease; }
   .moses-avatar.wiggle { animation: wiggle .7s ease; }
-  @keyframes jump { 0% { transform: translateY(0); } 40% { transform: translateY(-10px) scale(1.05); } 100% { transform: translateY(0); } }
+  @keyframes jump { 0% { transform: translateY(0); } 40% { transform: translateY(-4px) scale(1.03); } 100% { transform: translateY(0); } }
   @keyframes tilt { 0% { transform: rotate(0); } 30% { transform: rotate(-10deg); } 65% { transform: rotate(7deg); } 100% { transform: rotate(0); } }
   @keyframes wiggle { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-7deg); } 75% { transform: rotate(7deg); } }
   .moses-name { font-weight: 800; font-size: 14px; letter-spacing: .3px; white-space: nowrap; }
@@ -174,10 +174,10 @@
     window.moses.getSettings().then(apply);
     window.moses.onSettingsChanged(apply);
     window.moses.onWindowStateChanged(applyWindowState);
-    window.moses.isMaximized().then(m => applyWindowState({ maximized: m, fullscreen: false }));
-    window.moses.isFullscreen().then(f => applyWindowState({ maximized: false, fullscreen: f }));
+    Promise.all([window.moses.isMaximized(), window.moses.isFullscreen()])
+      .then(([m, f]) => applyWindowState({ maximized: m, fullscreen: f }));
     window.moses.onUpdateStatus((st) => {
-      document.getElementById('update-dot').classList.toggle('show', st.status === 'available' || st.status === 'downloaded');
+      document.getElementById('update-dot').classList.toggle('show', st.status === 'available' || st.status === 'found' || st.status === 'downloaded');
     });
   </script>
 </body>

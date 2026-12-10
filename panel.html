@@ -16,8 +16,8 @@
   .icon-btn:hover { border-color: var(--accent); color: var(--accent); }
 
   .layout { display: flex; flex: 1; min-height: 0; }
-  nav { width: 118px; flex-shrink: 0; padding: 10px 8px; display: flex; flex-direction: column; gap: 4px; border-right: 1px solid var(--border); }
-  nav button { background: transparent; color: var(--muted); border: 1px solid transparent; border-radius: 10px; padding: 9px 10px; font-size: 13px; font-weight: 600; text-align: left; cursor: pointer; font-family: inherit; }
+  nav { width: 140px; flex-shrink: 0; padding: 10px 6px; display: flex; flex-direction: column; gap: 4px; border-right: 1px solid var(--border); }
+  nav button { background: transparent; color: var(--muted); border: 1px solid transparent; border-radius: 10px; padding: 9px 8px; font-size: 12.5px; font-weight: 600; text-align: left; cursor: pointer; font-family: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   nav button:hover { color: var(--text); background: var(--surface); }
   nav button.active { color: var(--text); background: var(--surface); border-color: var(--accent); }
   main { flex: 1; padding: 16px 14px; overflow-y: auto; min-width: 0; }
@@ -230,8 +230,12 @@
       });
     }
 
+    // Mostra solo la risposta all'ultima modifica: trascinando uno slider
+    // le risposte vecchie non devono far "ballare" i valori.
+    let updateSeq = 0;
     function update(patch) {
-      window.moses.updateSettings(patch).then(render);
+      const mine = ++updateSeq;
+      window.moses.updateSettings(patch).then((s) => { if (mine === updateSeq) render(s); });
     }
 
     function renderUpdateState(st) {
@@ -244,6 +248,7 @@
         idle: 'Pronto.',
         checking: 'Controllo aggiornamenti in corso…',
         available: 'Nuova versione disponibile: ' + (st.version || '') + '. Download in corso…',
+        found: 'Nuova versione disponibile: ' + (st.version || '') + '. Premi \u201cControlla aggiornamenti\u201d per scaricarla.',
         downloading: 'Download aggiornamento: ' + (st.progress || 0) + '%',
         downloaded: 'Aggiornamento ' + (st.version || '') + ' scaricato. Riavvia per installarlo.',
         'up-to-date': 'Sei aggiornato: hai già l\u2019ultima versione.',

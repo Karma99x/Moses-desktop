@@ -5,7 +5,7 @@
 // frameless, HUD in vetro, pannello laterale, avatar animato, zoom,
 // tema e accento) e gestisce gli aggiornamenti automatici via GitHub.
 
-const { app, BrowserWindow, WebContentsView, Menu, ipcMain, dialog, shell } = require('electron');
+const { app, BrowserWindow, WebContentsView, Menu, ipcMain, dialog, shell, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -38,6 +38,9 @@ const DEFAULT_SETTINGS = {
   window: null
 };
 
+const ACCENT_NAMES = ['purple', 'pink', 'cyan', 'green', 'orange'];
+const BOOL_KEYS = ['showAvatar', 'randomPhrases', 'autoUpdate', 'checkUpdatesOnStartup'];
+
 let settings = { ...DEFAULT_SETTINGS };
 let mainWin = null;
 let toolbarView = null;
@@ -46,6 +49,8 @@ let panelView = null;
 let panelOpen = false;
 let panelAnimating = false;
 let updateState = { status: 'idle', progress: 0, version: null, error: null };
+let manualCheck = false; // true se il controllo è stato chiesto dall'utente
+let settingsLoaded = false;
 
 function log(...args) { console.log('[Moses]', ...args); }
 function slog(...args) { if (SMOKE_TEST) console.log('[smoke]', ...args); }
@@ -75,19 +80,44 @@ function loadSettings() {
   settings.randomPhrases = settings.randomPhrases !== false;
   settings.autoUpdate = settings.autoUpdate !== false;
   settings.checkUpdatesOnStartup = settings.checkUpdatesOnStartup !== false;
+  if (!ACCENT_NAMES.includes(settings.accent)) settings.accent = 'purple';
+  settingsLoaded = true;
 }
 
+// Scrittura sicura: prima su un file temporaneo, poi lo si rinomina.
+// Se il PC si spegne a metà, settings.json non resta a metà.
 function saveSettings() {
   try {
-    fs.mkdirSync(path.dirname(settingsPath()), { recursive: true });
-    fs.writeFileSync(settingsPath(), JSON.stringify(settings, null, 2), 'utf-8');
+    const file = settingsPath();
+    const tmp = file + '.tmp';
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(tmp, JSON.stringify(settings, null, 2), 'utf-8');
+    fs.renameSync(tmp, file);
   } catch (e) {
     console.error('Impossibile salvare le impostazioni:', e);
   }
 }
 
+// Salvataggio ritardato: muovendo uno slider arrivano decine di modifiche,
+// scriviamo sul disco una volta sola, poco dopo l'ultima.
+let saveTimer = null;
+function scheduleSave() {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => { saveTimer = null; saveSettings(); }, 400);
+}
+function flushSave() {
+  if (!settingsLoaded) return;
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+  saveSettings();
+}
+
+// Altezza della barra: almeno 48px, ma se l'avatar è visibile cresce con lui
+// (avatar + 10px di margine per le animazioni), altrimenti verrebbe tagliato.
+// Tutto va moltiplicato per la scala HUD, perché la barra usa lo stesso zoom.
 function toolbarHeight() {
-  return Math.round(48 * settings.hudScale);
+  const base = 48;
+  const forAvatar = settings.showAvatar ? settings.avatarSize + 10 : 0;
+  return Math.round(Math.max(base, forAvatar) * settings.hudScale);
 }
 
 function layoutViews() {
@@ -178,7 +208,7 @@ function applyZoom() {
 
 function setZoom(value) {
   settings.zoom = clamp(Math.round(value * 100) / 100, 0.8, 2.0);
-  saveSettings();
+  scheduleSave();
   applyZoom();
 }
 
@@ -204,10 +234,17 @@ function setupAutoUpdater() {
     sendUpdateState();
   });
   autoUpdater.on('update-available', (info) => {
-    updateState = { status: 'available', progress: 0, version: info.version, error: null };
+    const willDownload = autoUpdater.autoDownload || manualCheck;
+    updateState = { status: willDownload ? 'available' : 'found', progress: 0, version: info.version, error: null };
     sendUpdateState();
+    // Aggiornamenti automatici spenti: scarichiamo solo se l'utente ha chiesto il controllo.
+    if (!autoUpdater.autoDownload && manualCheck) {
+      autoUpdater.downloadUpdate().catch((e) => handleUpdateError(e));
+    }
+    manualCheck = false;
   });
   autoUpdater.on('update-not-available', () => {
+    manualCheck = false;
     updateState = { status: 'up-to-date', progress: 0, version: null, error: null };
     sendUpdateState();
   });
@@ -220,9 +257,21 @@ function setupAutoUpdater() {
     sendUpdateState();
   });
   autoUpdater.on('error', (err) => {
-    updateState = { status: 'error', progress: 0, version: null, error: String(err && err.message || err) };
-    sendUpdateState();
+    manualCheck = false;
+    handleUpdateError(err);
   });
+}
+
+function handleUpdateError(err) {
+  updateState = { status: 'error', progress: 0, version: null, error: String((err && err.message) || err) };
+  sendUpdateState();
+}
+
+// Allinea electron-updater al toggle "Aggiornamenti automatici".
+function applyUpdaterSettings() {
+  if (!autoUpdater) return;
+  autoUpdater.autoDownload = settings.autoUpdate;
+  autoUpdater.autoInstallOnAppQuit = settings.autoUpdate;
 }
 
 function checkForUpdates(userInitiated) {
@@ -231,11 +280,15 @@ function checkForUpdates(userInitiated) {
     sendUpdateState();
     return;
   }
+  manualCheck = !!userInitiated;
   try {
-    autoUpdater.checkForUpdates();
+    const p = autoUpdater.checkForUpdates();
+    if (p && typeof p.catch === 'function') {
+      p.catch((e) => { manualCheck = false; handleUpdateError(e); });
+    }
   } catch (e) {
-    updateState = { status: 'error', progress: 0, version: null, error: String(e && e.message || e) };
-    sendUpdateState();
+    manualCheck = false;
+    handleUpdateError(e);
   }
   if (userInitiated) log('Controllo aggiornamenti richiesto dall\u2019utente');
 }
@@ -283,13 +336,27 @@ function buildMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
+// La posizione salvata vale solo se la finestra resta visibile su uno schermo
+// collegato (es. dopo aver staccato un monitor non deve finire fuori vista).
+function savedPositionIsVisible(w) {
+  if (!Number.isFinite(w.x) || !Number.isFinite(w.y)) return false;
+  try {
+    return screen.getAllDisplays().some((d) => {
+      const a = d.workArea;
+      return w.x + 100 < a.x + a.width && w.x + 100 > a.x && w.y >= a.y - 10 && w.y + 100 < a.y + a.height;
+    });
+  } catch (_) {
+    return false;
+  }
+}
+
 function createMainWindow() {
   const w = settings.window || {};
+  const pos = savedPositionIsVisible(w) ? { x: w.x, y: w.y } : {};
   mainWin = new BrowserWindow({
-    width: w.width || 1280,
-    height: w.height || 860,
-    x: typeof w.x === 'number' ? w.x : undefined,
-    y: typeof w.y === 'number' ? w.y : undefined,
+    width: Number.isFinite(w.width) ? w.width : 1280,
+    height: Number.isFinite(w.height) ? w.height : 860,
+    ...pos,
     minWidth: 800,
     minHeight: 600,
     title: 'Moses',
@@ -356,9 +423,10 @@ function createMainWindow() {
   mainWin.on('enter-full-screen', () => { layoutViews(); sendWindowState(); });
   mainWin.on('leave-full-screen', () => { layoutViews(); sendWindowState(); });
   mainWin.on('close', () => {
-    const bounds = mainWin.getBounds();
+    // getNormalBounds: dimensioni "normali" anche se la finestra è ingrandita
+    const bounds = mainWin.getNormalBounds();
     settings.window = { ...bounds, maximized: mainWin.isMaximized() };
-    saveSettings();
+    flushSave();
   });
   // La finestra principale non carica nessuna pagina (il contenuto sta
   // nelle WebContentsView figlie), quindi 'ready-to-show' potrebbe non
@@ -405,13 +473,25 @@ function runSmokeTest() {
 
 // --- IPC ---
 ipcMain.handle('settings:get', () => ({ ...settings }));
+// Accetta solo le impostazioni previste, con valori nei limiti consentiti.
+function sanitizePatch(patch) {
+  const out = {};
+  if (!patch || typeof patch !== 'object') return out;
+  if ('zoom' in patch) out.zoom = clamp(Math.round(Number(patch.zoom) * 100) / 100, 0.8, 2.0);
+  if ('hudScale' in patch) out.hudScale = clamp(patch.hudScale, 0.8, 1.5);
+  if ('avatarSize' in patch) out.avatarSize = clamp(Math.round(Number(patch.avatarSize)), 40, 120);
+  if (patch.theme === 'light' || patch.theme === 'dark') out.theme = patch.theme;
+  if (ACCENT_NAMES.includes(patch.accent)) out.accent = patch.accent;
+  for (const k of BOOL_KEYS) {
+    if (typeof patch[k] === 'boolean') out[k] = patch[k];
+  }
+  return out;
+}
+
 ipcMain.handle('settings:update', (_event, patch) => {
-  settings = { ...settings, ...(patch || {}) };
-  settings.zoom = clamp(settings.zoom, 0.8, 2.0);
-  settings.hudScale = clamp(settings.hudScale, 0.8, 1.5);
-  settings.avatarSize = clamp(settings.avatarSize, 40, 120);
-  if (settings.theme !== 'light' && settings.theme !== 'dark') settings.theme = 'dark';
-  saveSettings();
+  settings = { ...settings, ...sanitizePatch(patch) };
+  scheduleSave();
+  applyUpdaterSettings();
   applyZoom();
   layoutViews();
   return { ...settings };
@@ -465,12 +545,15 @@ if (!gotLock) {
   app.whenReady().then(() => {
     loadSettings();
     setupAutoUpdater();
+    applyUpdaterSettings();
     buildMenu();
     createMainWindow();
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createMainWindow();
     });
   });
+
+  app.on('before-quit', () => { flushSave(); });
 
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit();
