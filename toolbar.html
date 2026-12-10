@@ -4,35 +4,107 @@
 <meta charset="UTF-8">
 <title>Moses</title>
 <style>
-  :root { --accent: #a855f7; --bg: #111827; --surface: #1f2937; --text: #f3f4f6; --muted: #9ca3af; --border: #374151; }
+  :root { --accent: #a855f7; --bg: rgba(17, 24, 39, .82); --surface: rgba(31, 41, 55, .85); --text: #f3f4f6; --muted: #9ca3af; --border: rgba(255, 255, 255, .12); }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { height: 100%; }
-  body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); display: flex; align-items: center; gap: 10px; padding: 0 12px; overflow: hidden; user-select: none; }
-  img.logo { width: 30px; height: 30px; border-radius: 8px; }
-  .title { font-weight: 800; font-size: 15px; letter-spacing: .3px; }
-  .spacer { flex: 1; }
-  button { font-family: inherit; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 8px; height: 30px; min-width: 32px; padding: 0 10px; font-size: 14px; cursor: pointer; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: linear-gradient(180deg, rgba(31, 41, 55, .92), rgba(17, 24, 39, .88));
+    -webkit-backdrop-filter: blur(18px) saturate(1.4);
+    backdrop-filter: blur(18px) saturate(1.4);
+    color: var(--text);
+    display: flex; align-items: center; gap: 8px; padding: 0 10px;
+    overflow: hidden; user-select: none;
+    -webkit-app-region: drag;
+    border-bottom: 1px solid var(--border);
+  }
+  button, .zoom-label, .moses-avatar, .bubble { -webkit-app-region: no-drag; }
+  button {
+    font-family: inherit; background: var(--surface); color: var(--text);
+    border: 1px solid var(--border); border-radius: 999px;
+    height: 30px; min-width: 32px; padding: 0 10px; font-size: 14px;
+    cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+    transition: border-color .15s, color .15s, background .15s, transform .1s;
+  }
   button:hover { border-color: var(--accent); color: var(--accent); }
-  .zoom-label { min-width: 54px; text-align: center; font-size: 13px; color: var(--muted); cursor: pointer; }
+  button:active { transform: scale(.95); }
+  button.icon { width: 32px; padding: 0; font-size: 15px; }
+  .spacer { flex: 1; }
+  .zoom-label { min-width: 52px; text-align: center; font-size: 13px; color: var(--muted); cursor: pointer; padding: 4px 2px; border-radius: 8px; }
   .zoom-label:hover { color: var(--accent); }
+  .divider { width: 1px; height: 22px; background: var(--border); margin: 0 2px; flex-shrink: 0; }
+
+  /* Moses animato */
+  .moses { display: flex; align-items: center; gap: 8px; margin-left: 4px; }
+  .moses.hidden { display: none; }
+  .moses-avatar { border-radius: 50%; object-fit: cover; border: 2px solid var(--accent); background: var(--surface); animation: bob 3.2s ease-in-out infinite; flex-shrink: 0; }
+  @keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+  .moses-avatar.jump { animation: jump .55s ease; }
+  .moses-avatar.tilt { animation: tilt .6s ease; }
+  .moses-avatar.wiggle { animation: wiggle .7s ease; }
+  @keyframes jump { 0% { transform: translateY(0); } 40% { transform: translateY(-10px) scale(1.05); } 100% { transform: translateY(0); } }
+  @keyframes tilt { 0% { transform: rotate(0); } 30% { transform: rotate(-10deg); } 65% { transform: rotate(7deg); } 100% { transform: rotate(0); } }
+  @keyframes wiggle { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-7deg); } 75% { transform: rotate(7deg); } }
+  .moses-name { font-weight: 800; font-size: 14px; letter-spacing: .3px; white-space: nowrap; }
+  .bubble {
+    max-width: 190px; background: var(--surface); border: 1px solid var(--accent);
+    color: var(--text); font-size: 12.5px; padding: 5px 10px; border-radius: 999px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    opacity: 0; transform: translateX(6px) scale(.95); transition: opacity .25s, transform .25s;
+    pointer-events: none;
+  }
+  .bubble.show { opacity: 1; transform: translateX(0) scale(1); }
+
+  /* Controlli finestra */
+  .win-controls { display: flex; gap: 4px; margin-left: 4px; }
+  .win-controls button { width: 30px; height: 28px; min-width: 30px; border-radius: 8px; font-size: 13px; background: transparent; border-color: transparent; }
+  .win-controls button:hover { background: var(--surface); border-color: var(--border); color: var(--text); }
+  .win-controls button.close:hover { background: #e81123; border-color: #e81123; color: #fff; }
+
+  /* Pallino aggiornamento disponibile */
+  .update-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); display: none; margin-left: -6px; margin-top: -14px; align-self: flex-start; }
+  .update-dot.show { display: block; }
 </style>
 </head>
 <body>
-  <img class="logo" src="assets/icon.png" alt="Moses">
-  <span class="title">Moses</span>
-  <span class="spacer"></span>
-  <button id="reload" title="Ricarica la pagina">Ricarica</button>
-  <button id="zoom-out" title="Riduci (Ctrl+-)">−</button>
+  <button class="icon" id="menu" title="Menu (sezioni)">☰</button>
+  <button class="icon" id="reload" title="Ricarica la pagina">↻</button>
+  <div class="divider"></div>
+  <button class="icon" id="zoom-out" title="Riduci (Ctrl+-)">−</button>
   <span class="zoom-label" id="zoom-label" title="Clic per reimpostare al 100%">100%</span>
-  <button id="zoom-in" title="Ingrandisci (Ctrl++)">+</button>
-  <button id="settings" title="Impostazioni (Ctrl+,)">Impostazioni</button>
+  <button class="icon" id="zoom-in" title="Ingrandisci (Ctrl++)">+</button>
+  <span class="spacer"></span>
+  <span class="bubble" id="bubble"></span>
+  <div class="moses" id="moses-block">
+    <img class="moses-avatar" id="moses-avatar" src="assets/icon.png" alt="Moses">
+    <span class="moses-name">Moses</span>
+  </div>
+  <button class="icon" id="fullscreen" title="Schermo intero (F11)">⛶</button>
+  <button class="icon" id="settings" title="Impostazioni (Ctrl+,)">⚙</button>
+  <span class="update-dot" id="update-dot" title="Aggiornamento disponibile"></span>
+  <div class="divider"></div>
+  <div class="win-controls">
+    <button id="win-min" title="Riduci a icona">—</button>
+    <button id="win-max" title="Ingrandisci / Ripristina">▢</button>
+    <button id="win-close" class="close" title="Chiudi">✕</button>
+  </div>
   <script>
     const ACCENTS = { purple: '#a855f7', pink: '#ff2d95', cyan: '#22d3ee', green: '#22c55e', orange: '#f97316' };
     const THEMES = {
-      dark: { bg: '#111827', surface: '#1f2937', text: '#f3f4f6', muted: '#9ca3af', border: '#374151' },
-      light: { bg: '#ffffff', surface: '#f3f4f6', text: '#111827', muted: '#6b7280', border: '#d1d5db' }
+      dark: { bg: 'rgba(17, 24, 39, .82)', surface: 'rgba(31, 41, 55, .85)', text: '#f3f4f6', muted: '#9ca3af', border: 'rgba(255, 255, 255, .12)' },
+      light: { bg: 'rgba(255, 255, 255, .82)', surface: 'rgba(243, 244, 246, .9)', text: '#111827', muted: '#6b7280', border: 'rgba(0, 0, 0, .12)' }
     };
+    const PHRASES = ['Daje bro', 'Caffè?', 'Si vola', 'Che facciamo oggi?', 'Toppp', 'Io ci sono', 'Vai bro', 'Tutto regolare?', 'Forza, si lavora', 'Dimmi tutto'];
+    let current = null;
+    let bubbleTimer = null;
+    let actionTimer = null;
+
+    const avatar = document.getElementById('moses-avatar');
+    const bubble = document.getElementById('bubble');
+    const block = document.getElementById('moses-block');
+
     function apply(s) {
+      current = s;
       const t = THEMES[s.theme] || THEMES.dark;
       const r = document.documentElement.style;
       r.setProperty('--accent', ACCENTS[s.accent] || ACCENTS.purple);
@@ -43,14 +115,70 @@
       r.setProperty('--border', t.border);
       document.body.style.zoom = s.hudScale || 1;
       document.getElementById('zoom-label').textContent = Math.round((s.zoom || 1) * 100) + '%';
+      const size = Math.round(s.avatarSize || 56);
+      avatar.style.width = size + 'px';
+      avatar.style.height = size + 'px';
+      block.classList.toggle('hidden', s.showAvatar === false);
+      scheduleAction();
     }
+
+    function showBubble() {
+      if (!current || current.randomPhrases === false) return;
+      bubble.textContent = PHRASES[Math.floor(Math.random() * PHRASES.length)];
+      bubble.classList.add('show');
+      clearTimeout(bubbleTimer);
+      bubbleTimer = setTimeout(() => bubble.classList.remove('show'), 3200);
+    }
+
+    function doRandomAction() {
+      if (!current || current.showAvatar === false) return;
+      const actions = ['jump', 'tilt', 'wiggle', 'bubble'];
+      const pick = actions[Math.floor(Math.random() * actions.length)];
+      if (pick === 'bubble') { showBubble(); return; }
+      avatar.classList.remove('jump', 'tilt', 'wiggle');
+      void avatar.offsetWidth; // riavvia l'animazione
+      avatar.classList.add(pick);
+      setTimeout(() => avatar.classList.remove(pick), 800);
+    }
+
+    function scheduleAction() {
+      clearTimeout(actionTimer);
+      actionTimer = setTimeout(() => {
+        doRandomAction();
+        scheduleAction();
+      }, 7000 + Math.random() * 8000); // ogni 7-15 secondi
+    }
+
+    function applyWindowState(st) {
+      document.getElementById('win-max').textContent = st.maximized ? '❐' : '▢';
+      document.getElementById('fullscreen').textContent = st.fullscreen ? '⛶' : '⛶';
+      document.getElementById('fullscreen').title = st.fullscreen ? 'Esci da schermo intero (F11)' : 'Schermo intero (F11)';
+    }
+
     document.getElementById('zoom-in').addEventListener('click', () => window.moses.zoomIn());
     document.getElementById('zoom-out').addEventListener('click', () => window.moses.zoomOut());
     document.getElementById('zoom-label').addEventListener('click', () => window.moses.zoomReset());
     document.getElementById('reload').addEventListener('click', () => window.moses.reloadContent());
-    document.getElementById('settings').addEventListener('click', () => window.moses.openSettings());
+    document.getElementById('menu').addEventListener('click', () => window.moses.togglePanel());
+    document.getElementById('settings').addEventListener('click', () => window.moses.openPanel('personalizzazione'));
+    document.getElementById('fullscreen').addEventListener('click', () => window.moses.toggleFullscreen());
+    document.getElementById('win-min').addEventListener('click', () => window.moses.minimizeWindow());
+    document.getElementById('win-max').addEventListener('click', () => window.moses.toggleMaximize());
+    document.getElementById('win-close').addEventListener('click', () => window.moses.closeWindow());
+    avatar.addEventListener('click', () => { showBubble(); doRandomAction(); });
+    // Doppio clic sulla barra (area trascinabile) = ingrandisci / ripristina
+    document.body.addEventListener('dblclick', (e) => {
+      if (e.target === document.body) window.moses.toggleMaximize();
+    });
+
     window.moses.getSettings().then(apply);
     window.moses.onSettingsChanged(apply);
+    window.moses.onWindowStateChanged(applyWindowState);
+    window.moses.isMaximized().then(m => applyWindowState({ maximized: m, fullscreen: false }));
+    window.moses.isFullscreen().then(f => applyWindowState({ maximized: false, fullscreen: f }));
+    window.moses.onUpdateStatus((st) => {
+      document.getElementById('update-dot').classList.toggle('show', st.status === 'available' || st.status === 'downloaded');
+    });
   </script>
 </body>
 </html>
