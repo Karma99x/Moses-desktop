@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<title>Moses</title>
+<style>
+  :root { --accent: #a855f7; --bg: #111827; --surface: #1f2937; --text: #f3f4f6; --muted: #9ca3af; --border: #374151; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); display: flex; align-items: center; gap: 10px; padding: 0 12px; overflow: hidden; user-select: none; }
+  img.logo { width: 30px; height: 30px; border-radius: 8px; }
+  .title { font-weight: 800; font-size: 15px; letter-spacing: .3px; }
+  .spacer { flex: 1; }
+  button { font-family: inherit; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 8px; height: 30px; min-width: 32px; padding: 0 10px; font-size: 14px; cursor: pointer; }
+  button:hover { border-color: var(--accent); color: var(--accent); }
+  .zoom-label { min-width: 54px; text-align: center; font-size: 13px; color: var(--muted); cursor: pointer; }
+  .zoom-label:hover { color: var(--accent); }
+</style>
+</head>
+<body>
+  <img class="logo" src="assets/icon.png" alt="Moses">
+  <span class="title">Moses</span>
+  <span class="spacer"></span>
+  <button id="reload" title="Ricarica la pagina">Ricarica</button>
+  <button id="zoom-out" title="Riduci (Ctrl+-)">−</button>
+  <span class="zoom-label" id="zoom-label" title="Clic per reimpostare al 100%">100%</span>
+  <button id="zoom-in" title="Ingrandisci (Ctrl++)">+</button>
+  <button id="settings" title="Impostazioni (Ctrl+,)">Impostazioni</button>
+  <script>
+    const ACCENTS = { purple: '#a855f7', pink: '#ff2d95', cyan: '#22d3ee', green: '#22c55e', orange: '#f97316' };
+    const THEMES = {
+      dark: { bg: '#111827', surface: '#1f2937', text: '#f3f4f6', muted: '#9ca3af', border: '#374151' },
+      light: { bg: '#ffffff', surface: '#f3f4f6', text: '#111827', muted: '#6b7280', border: '#d1d5db' }
+    };
+    function apply(s) {
+      const t = THEMES[s.theme] || THEMES.dark;
+      const r = document.documentElement.style;
+      r.setProperty('--accent', ACCENTS[s.accent] || ACCENTS.purple);
+      r.setProperty('--bg', t.bg);
+      r.setProperty('--surface', t.surface);
+      r.setProperty('--text', t.text);
+      r.setProperty('--muted', t.muted);
+      r.setProperty('--border', t.border);
+      document.body.style.zoom = s.hudScale || 1;
+      document.getElementById('zoom-label').textContent = Math.round((s.zoom || 1) * 100) + '%';
+    }
+    document.getElementById('zoom-in').addEventListener('click', () => window.moses.zoomIn());
+    document.getElementById('zoom-out').addEventListener('click', () => window.moses.zoomOut());
+    document.getElementById('zoom-label').addEventListener('click', () => window.moses.zoomReset());
+    document.getElementById('reload').addEventListener('click', () => window.moses.reloadContent());
+    document.getElementById('settings').addEventListener('click', () => window.moses.openSettings());
+    window.moses.getSettings().then(apply);
+    window.moses.onSettingsChanged(apply);
+  </script>
+</body>
+</html>

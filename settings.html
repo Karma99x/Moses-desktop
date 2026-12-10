@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<title>Impostazioni — Moses</title>
+<style>
+  :root { --accent: #a855f7; --bg: #111827; --surface: #1f2937; --text: #f3f4f6; --muted: #9ca3af; --border: #374151; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); padding: 20px; }
+  h1 { font-size: 19px; margin-bottom: 4px; }
+  .subtitle { color: var(--muted); font-size: 13px; margin-bottom: 20px; }
+  .row { margin-bottom: 18px; }
+  .row label { display: flex; justify-content: space-between; font-size: 14px; font-weight: 600; margin-bottom: 6px; }
+  .row label span { color: var(--accent); }
+  input[type="range"] { width: 100%; accent-color: var(--accent); }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  select { width: 100%; padding: 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 14px; }
+  .swatches { display: flex; gap: 10px; }
+  .swatch { width: 34px; height: 34px; border-radius: 50%; border: 3px solid transparent; cursor: pointer; padding: 0; }
+  .swatch.selected { border-color: var(--text); }
+  .actions { display: flex; gap: 10px; margin-top: 24px; }
+  button.action { flex: 1; padding: 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 14px; cursor: pointer; }
+  button.action.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+  button.action:hover { opacity: .9; }
+  .note { margin-top: 20px; font-size: 12px; line-height: 1.5; color: var(--muted); border-top: 1px solid var(--border); padding-top: 14px; }
+</style>
+</head>
+<body>
+  <h1>Impostazioni</h1>
+  <p class="subtitle">Moses — shell desktop per Muse</p>
+
+  <div class="row">
+    <label>Dimensione caratteri / zoom <span id="zoom-value">100%</span></label>
+    <input type="range" id="zoom" min="80" max="200" step="5">
+    <p class="hint">Ingrandisce tutta l'interfaccia web di Muse (80% – 200%). Scorciatoie: Ctrl++ / Ctrl+- / Ctrl+0.</p>
+  </div>
+
+  <div class="row">
+    <label>Scala HUD (barra superiore) <span id="hud-value">100%</span></label>
+    <input type="range" id="hud" min="80" max="150" step="5">
+    <p class="hint">Ingrandisce la barra degli strumenti di Moses in alto.</p>
+  </div>
+
+  <div class="row">
+    <label>Tema della shell</label>
+    <select id="theme">
+      <option value="dark">Scuro</option>
+      <option value="light">Chiaro</option>
+    </select>
+    <p class="hint">Il tema riguarda la cornice dell'app. Il tema della chat web resta quello scelto su Muse.</p>
+  </div>
+
+  <div class="row">
+    <label>Colore accento</label>
+    <div class="swatches" id="swatches"></div>
+  </div>
+
+  <div class="actions">
+    <button class="action" id="reset">Reimposta tutto</button>
+    <button class="action primary" id="close">Chiudi</button>
+  </div>
+
+  <p class="note">Le impostazioni sono salvate solo su questo computer e restano tra un riavvio e l'altro. La chat resta quella web di Muse: accedi con il tuo account, la shell non salva credenziali e non modifica la chat.</p>
+
+  <script>
+    const ACCENTS = { purple: '#a855f7', pink: '#ff2d95', cyan: '#22d3ee', green: '#22c55e', orange: '#f97316' };
+    const THEMES = {
+      dark: { bg: '#111827', surface: '#1f2937', text: '#f3f4f6', muted: '#9ca3af', border: '#374151' },
+      light: { bg: '#ffffff', surface: '#f3f4f6', text: '#111827', muted: '#6b7280', border: '#d1d5db' }
+    };
+    let current = null;
+
+    function applyTheme(s) {
+      const t = THEMES[s.theme] || THEMES.dark;
+      const r = document.documentElement.style;
+      r.setProperty('--accent', ACCENTS[s.accent] || ACCENTS.purple);
+      r.setProperty('--bg', t.bg);
+      r.setProperty('--surface', t.surface);
+      r.setProperty('--text', t.text);
+      r.setProperty('--muted', t.muted);
+      r.setProperty('--border', t.border);
+    }
+
+    function render(s) {
+      current = s;
+      applyTheme(s);
+      document.getElementById('zoom').value = Math.round(s.zoom * 100);
+      document.getElementById('zoom-value').textContent = Math.round(s.zoom * 100) + '%';
+      document.getElementById('hud').value = Math.round(s.hudScale * 100);
+      document.getElementById('hud-value').textContent = Math.round(s.hudScale * 100) + '%';
+      document.getElementById('theme').value = s.theme;
+      document.querySelectorAll('.swatch').forEach(b => {
+        b.classList.toggle('selected', b.dataset.accent === s.accent);
+      });
+    }
+
+    function update(patch) {
+      window.moses.updateSettings(patch).then(render);
+    }
+
+    const sw = document.getElementById('swatches');
+    Object.entries(ACCENTS).forEach(([name, color]) => {
+      const b = document.createElement('button');
+      b.className = 'swatch';
+      b.dataset.accent = name;
+      b.style.background = color;
+      b.title = name;
+      b.addEventListener('click', () => update({ accent: name }));
+      sw.appendChild(b);
+    });
+
+    document.getElementById('zoom').addEventListener('input', (e) => {
+      const v = Number(e.target.value);
+      document.getElementById('zoom-value').textContent = v + '%';
+      update({ zoom: v / 100 });
+    });
+    document.getElementById('hud').addEventListener('input', (e) => {
+      const v = Number(e.target.value);
+      document.getElementById('hud-value').textContent = v + '%';
+      update({ hudScale: v / 100 });
+    });
+    document.getElementById('theme').addEventListener('change', (e) => update({ theme: e.target.value }));
+    document.getElementById('reset').addEventListener('click', () => update({ zoom: 1.0, hudScale: 1.0, theme: 'dark', accent: 'purple' }));
+    document.getElementById('close').addEventListener('click', () => window.close());
+
+    window.moses.getSettings().then(render);
+    window.moses.onSettingsChanged(render);
+  </script>
+</body>
+</html>
